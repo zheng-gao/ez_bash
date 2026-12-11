@@ -50,7 +50,7 @@ function ez.api {
     local dryrun && dryrun="$(ez.argument.get --short "-t" --long "--dry-run" --arguments "${@}")" &&
     local return_type && return_type="$(ez.argument.get --short "-r" --long "--return-type" --arguments "${@}")" || return 1
     local params_str=""; [[ -n "${params[*]}" ]] && params_str="?$(ez.join.not.none '&' "${params[@]}")"
-    local headers_opt=() header; for header in "${headers[@]}" "${x_headers[@]}"; do headers_opt+=("-H" "\"${header}\""); done
+    local headers_opt=() header; for header in "${headers[@]}" "${x_headers[@]}"; do if [[ -n "${header}" ]]; then headers_opt+=("-H" "\"${header}\""); fi; done
     local forms_opt=() form; for form in "${forms[@]}"; do forms_opt+=("-F" "\"${form}\""); done
     local auth_op=(); [[ -n "${auth}" ]] && auth_op=("-u" "\"${auth}\"")
     if [[ "${ends_with_slash}" = "True" && "${endpoint:0-1}" != "/" ]]; then endpoint+="/"; fi
@@ -89,6 +89,7 @@ function ez.api.pagination {
         ez.argument.set --short "-ok" --long "--offset-key" --exclude "pagination" --info "Param key of the offset" &&
         ez.argument.set --short "-df" --long "--data-filter" --default ".data" --info "JQ key selector of the data part" &&
         ez.argument.set --short "-nf" --long "--next-filter" --info "JQ key selector of the next page link" &&
+        ez.argument.set --short "-tp" --long "--total-pages-filter" --info "JQ key selector of the total pages" &&
         ez.argument.set --short "-tf" --long "--total-filter" --info "JQ key selector of the total items" &&
         ez.argument.set --short "-s" --long "--show-progress" --type "Flag" --info "Show Pagination Progress" || return 1
     fi; ez.function.help "${@}" || return 0
@@ -108,8 +109,9 @@ function ez.api.pagination {
     local data_filter && data_filter="$(ez.argument.get --short "-df" --long "--data-filter" --arguments "${@}")" &&
     local next_filter && next_filter="$(ez.argument.get --short "-nf" --long "--next-filter" --arguments "${@}")" &&
     local total_filter && total_filter="$(ez.argument.get --short "-tf" --long "--total-filter" --arguments "${@}")" &&
+    local total_pages_filter && total_pages_filter="$(ez.argument.get --short "-tp" --long "--total-pages-filter" --arguments "${@}")" &&
     local show_progress && show_progress="$(ez.argument.get --short "-s" --long "--show-progress" --arguments "${@}")" || return 1
-    local all_results="" result="" data="" size=0 offset=0 page=1 total=0 progress=0 progress_str="" progress_prefix="" next_url=""
+    local all_results="" result="" data="" size=0 offset=0 page=1 total=0 total_pages=0 progress=0 progress_str="" progress_prefix="" next_url=""
     if [[ -n "${url}" ]]; then
         progress_prefix="${url}"
     else
@@ -130,6 +132,7 @@ function ez.api.pagination {
         local http_code body; http_code="$(tail -n1 <<< "${result}")"; body="$(sed '$ d' <<< "${result}")"
         if [[ "${expected_code}" != "${http_code}" ]]; then jq <<< "${body}"; return 1; fi
         if [[ -n "${total_filter}" ]]; then total="$(jq -r "${total_filter}" <<< "${body}")"; fi
+        if [[ -n "${total_pages_filter}" ]]; then total_pages="$(jq -r "${total_pages_filter}" <<< "${body}")"; fi
         if [[ -n "${next_filter}" ]]; then next_url="$(jq -r "${next_filter}" <<< "${body}")"; fi
         data="$(jq -c "${data_filter}" <<< "${body}")"
         if [[ "${data}" = "null" || "${data}" = "[]" ]]; then break; else data="${data:1:-1}"; fi
@@ -142,11 +145,12 @@ function ez.api.pagination {
             if [[ -n "${next_filter}" ]]; then progress_str+=", next: ${next_url}"; fi
             >&2 echo "${progress_str}"
         fi
-        ((offset+="${size}")); ((page++))
-        if [[ -n "${total_filter}" && "${total}" != "null" && "${offset}" -ge "${total}" ]]; then break; fi
+        ((offset+="${size}"))
+        if [[ -n "${page_key}" && "${total_pages}" != "null" && "${page}" -ge "${total_pages}" ]]; then break; fi
+        ((page++))
+        if [[ -n "${offset_key}" && "${total}" != "null" && "${offset}" -ge "${total}" ]]; then break; fi
         if [[ -n "${next_filter}" && "${next_url}" = "null" ]]; then break; else url="${next_url}"; fi
     done
     echo "[${all_results}]"
 }
-
 
